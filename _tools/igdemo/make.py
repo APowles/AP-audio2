@@ -23,6 +23,17 @@ VOICES = {
     ('it', 'A'): ['it-IT-GiuseppeMultilingualNeural', 'it-IT-DiegoNeural'],
 }
 HAS_WORD = re.compile(r'[A-Za-zÀ-ÿ0-9]')
+
+def _load(name):
+    try:
+        return json.load(open(name, encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+# Voice text (2 Dec 2026): for a few clips the voice is given a respelling of the sentence (Andrew's rules: silent "plus", Gestapo, "transports en commun", "plein air", grammar placeholders).
+# The clip id stays that of the page's own text. Each such clip is remade once; remade.json records which are done.
+VT = _load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vt.json'))
 HELD = re.compile(r'week-?ends?', re.I)
 WEEKEND = 'week-end'   # Andrew chose row A (as written), 2 Dec 2026; applied only to the voice's text
 
@@ -43,7 +54,7 @@ async def one(cid, clip, sem, stats):
             for attempt in range(4):
                 try:
                     raw = dest + '.raw'
-                    await edge_tts.Communicate(spoken(clip['text']), voice).save(raw)
+                    await edge_tts.Communicate(spoken(VT.get(cid, clip['text'])), voice).save(raw)
                     if os.path.getsize(raw) < 1500:
                         raise RuntimeError('clip too small')
                     tmp = dest + '.part'
@@ -52,6 +63,7 @@ async def one(cid, clip, sem, stats):
                         raise RuntimeError('clip too small')
                     os.replace(tmp, dest)
                     stats['done'] += 1
+                    stats.setdefault('ok', []).append(cid)
                     return
                 except Exception as e:
                     last = e
@@ -74,15 +86,20 @@ async def main():
     for f in os.listdir(OUT):
         if f.endswith('.part') or f.endswith('.raw'):
             os.remove(os.path.join(OUT, f))
-    todo = [(k, v) for k, v in clips.items() if not os.path.exists(os.path.join(OUT, k + '.mp3'))]
+    REM = set(_load(os.path.join(OUT, 'remade.json')) or [])
+    todo = [(k, v) for k, v in clips.items() if not os.path.exists(os.path.join(OUT, k + '.mp3')) or (k in VT and k not in REM)]
     todo.sort(key=lambda kv: kv[1]['lang'] != 'fr')   # French first (Andrew, 2 Dec 2026); the sort is stable, so the order within a language is unchanged
     stats = {'done': 0, 'failed': []}
     sem = asyncio.Semaphore(a.jobs)
     await asyncio.gather(*(one(k, v, sem, stats) for k, v in todo[:a.max]))
+    REM |= {k for k in stats.get('ok', []) if k in VT}
+    with open(os.path.join(OUT, 'remade.json'), 'w') as fh:
+        json.dump(sorted(REM), fh, separators=(',', ':'))
+    pending = sum(1 for k in clips if k in VT and k not in REM)
     have = sorted(k for k in allc if os.path.exists(os.path.join(OUT, k + '.mp3')))
     with open(os.path.join(OUT, 'index.json'), 'w') as fh:
         json.dump(have, fh, separators=(',', ':'))
-    remaining = len(clips) - sum(1 for k in clips if os.path.exists(os.path.join(OUT, k + '.mp3')))
+    remaining = len(clips) - sum(1 for k in clips if os.path.exists(os.path.join(OUT, k + '.mp3'))) + pending
     print(f"made {stats['done']}, failed {len(stats['failed'])}, remaining {remaining} (held back: {held})")
     for f in stats['failed'][:20]:
         print('  failed', *f)
