@@ -76,7 +76,7 @@ async def main():
         if f.endswith('.part') or f.endswith('.raw'):
             os.remove(os.path.join(OUT, f))
     todo = [(k, v) for k, v in clips.items() if not os.path.exists(os.path.join(OUT, k + '.mp3'))]
-    todo.sort(key=lambda kv: kv[1]['lang'] != 'it')   # Italian first (Andrew, 2 Dec 2026); the sort is stable, so the order within a language is unchanged
+    todo.sort(key=lambda kv: kv[1]['lang'] != 'fr')   # French first (Andrew, 2 Dec 2026); the sort is stable, so the order within a language is unchanged
     stats = {'done': 0, 'failed': []}
     sem = asyncio.Semaphore(a.jobs)
     await asyncio.gather(*(one(k, v, sem, stats) for k, v in todo[:a.max]))
