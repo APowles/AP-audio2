@@ -1,0 +1,76 @@
+name: Make Approved Material MP3s and publish the audio site
+
+# Makes any missing Approved Material MP3s (men's Microsoft Natural voices; French and Italian) into amaudio/, saving each batch to the
+# repository, then publishes the audio folders as the audio site. By hand only (Actions > this workflow > Run workflow).
+# Input "weekend": also make the sentences that contain "week-end" (only after the spelling has been chosen in make.py).
+
+on:
+  workflow_dispatch:
+    inputs:
+      weekend:
+        description: 'Also make the week-end sentences'
+        required: false
+        default: 'no'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: ammp3
+  cancel-in-progress: false
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'edge-tts>=6.1'
+      - name: Make the MP3s in batches, saving each batch to the repository
+        run: |
+          git config user.name "audio bot"
+          git config user.email "audio-bot@users.noreply.github.com"
+          EXTRA=""; [ "${{ github.event.inputs.weekend }}" = "yes" ] && EXTRA="--weekend"
+          for i in $(seq 1 40); do
+            python3 _tools/ammp3/make.py --max 500 --jobs 4 $EXTRA | tee out.txt
+            git add amaudio
+            if ! git diff --cached --quiet; then
+              git commit -q -m "Approved Material MP3s: batch $i ($(grep -o 'remaining [0-9]*' out.txt))"
+              for t in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+            fi
+            grep -q 'made 0,' out.txt && break
+            grep -q 'remaining 0' out.txt && break
+          done
+          ls amaudio | wc -l
+          du -sh amaudio
+
+  deploy:
+    needs: make
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Lay out the site (audio folders only)
+        run: |
+          mkdir _site
+          for d in amaudio igdemoaudio igaudio itaudio; do [ -d "$d" ] && cp -r "$d" _site/ || true; done
+          touch _site/.nojekyll
+          echo '<!doctype html><title>Audio</title>' > _site/index.html
+          du -sh _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: dep
+        uses: actions/deploy-pages@v4
