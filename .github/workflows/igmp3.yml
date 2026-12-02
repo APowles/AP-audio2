@@ -58,7 +58,7 @@ jobs:
       - name: Lay out the site (audio folders only)
         run: |
           mkdir _site
-          for d in igdemoaudio igaudio; do [ -d "$d" ] && cp -r "$d" _site/ || true; done
+          for d in igdemoaudio igaudio itaudio; do [ -d "$d" ] && cp -r "$d" _site/ || true; done
           touch _site/.nojekyll
           echo '<!doctype html><title>Audio</title>' > _site/index.html
           du -sh _site

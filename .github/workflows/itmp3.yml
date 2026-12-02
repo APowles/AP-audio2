@@ -1,0 +1,69 @@
+name: IGCSE Italian Listening MP3s (full quality)
+
+# Makes one full-quality MP3 per IGCSE French Listening clip (Microsoft Italian Natural voices, kept exactly as Microsoft makes them) into itaudio/,
+# saving each batch, then publishes the audio folders as the audio site. By hand only. Makes only the missing clips.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: itmp3
+  cancel-in-progress: false
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'edge-tts>=6.1'
+      - name: Make the MP3s in batches, saving each batch to the repository
+        run: |
+          git config user.name "audio bot"
+          git config user.email "audio-bot@users.noreply.github.com"
+          for i in $(seq 1 20); do
+            python3 _tools/itmp3/make.py --max 500 --jobs 4 | tee out.txt
+            git add itaudio
+            if ! git diff --cached --quiet; then
+              git commit -q -m "IGCSE Italian Listening MP3s (full quality): batch $i ($(grep -o 'remaining [0-9]*' out.txt))"
+              for t in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep 8; done
+            fi
+            grep -q 'made 0,' out.txt && break
+            grep -q 'remaining 0' out.txt && break
+          done
+          ls itaudio | wc -l
+          du -sh itaudio
+
+  deploy:
+    needs: make
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Lay out the site (audio folders only)
+        run: |
+          mkdir _site
+          for d in igdemoaudio igaudio itaudio; do [ -d "$d" ] && cp -r "$d" _site/ || true; done
+          touch _site/.nojekyll
+          echo '<!doctype html><title>Audio</title>' > _site/index.html
+          du -sh _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: dep
+        uses: actions/deploy-pages@v4
