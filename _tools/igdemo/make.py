@@ -48,7 +48,6 @@ async def one(cid, clip, sem, stats):
                         raise RuntimeError('clip too small')
                     tmp = dest + '.part'
                     os.replace(raw, tmp)   # full quality: kept exactly as Microsoft makes it
-                    os.remove(raw)
                     if os.path.getsize(tmp) < 800:
                         raise RuntimeError('clip too small')
                     os.replace(tmp, dest)
