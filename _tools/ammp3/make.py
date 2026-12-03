@@ -44,11 +44,14 @@ def squeeze(src, dest):
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-ac', '1', '-ar', '24000', '-b:a', '32k', '-f', 'mp3', dest], check=True)
 
 
+def short_it(v):   # 3 Dec 2026: Giuseppe (multilingual) guesses the language of a one-word or very short Italian clip and sometimes gets it wrong; those clips are remade once with Diego (Italian only)
+    return v['lang'] == 'it' and len(v['text'].split()) <= 3
+
 async def one(cid, clip, sem, stats):
     dest = os.path.join(OUT, cid + '.mp3')
     async with sem:
         last = None
-        for voice in VOICES[clip['lang']]:
+        for voice in (['it-IT-DiegoNeural'] if short_it(clip) else VOICES[clip['lang']]):
             for attempt in range(4):
                 try:
                     raw = dest + '.raw'
@@ -85,15 +88,15 @@ async def main():
         if f.endswith('.part') or f.endswith('.raw'):
             os.remove(os.path.join(OUT, f))
     REM = set(_load(os.path.join(OUT, 'remade.json')) or [])
-    todo = [(k, v) for k, v in clips.items() if not os.path.exists(os.path.join(OUT, k + '.mp3')) or (k in VT and k not in REM)]
+    todo = [(k, v) for k, v in clips.items() if not os.path.exists(os.path.join(OUT, k + '.mp3')) or ((k in VT or short_it(v)) and k not in REM)]
     todo.sort(key=lambda kv: kv[1]['lang'] != 'fr')   # French first (Andrew, 2 Dec 2026); the sort is stable, so the order within a language is unchanged
     stats = {'done': 0, 'failed': []}
     sem = asyncio.Semaphore(a.jobs)
     await asyncio.gather(*(one(k, v, sem, stats) for k, v in todo[:a.max]))
-    REM |= {k for k in stats.get('ok', []) if k in VT}
+    REM |= {k for k in stats.get('ok', []) if k in VT or short_it(clips[k])}
     with open(os.path.join(OUT, 'remade.json'), 'w') as fh:
         json.dump(sorted(REM), fh, separators=(',', ':'))
-    pending = sum(1 for k in clips if k in VT and k not in REM)
+    pending = sum(1 for k in clips if (k in VT or short_it(clips[k])) and k not in REM)
     have = sorted(k for k in allc if os.path.exists(os.path.join(OUT, k + '.mp3')))
     with open(os.path.join(OUT, 'index.json'), 'w') as fh:
         json.dump(have, fh, separators=(',', ':'))
